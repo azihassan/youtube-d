@@ -27,7 +27,7 @@ Youtube downloader v0.0.8
 
 ## Demo on asciinema
 
-[![asciicast](https://asciinema.org/a/omLjWI88J1wsbepeHL4RhGc8u.svg)](https://asciinema.org/a/omLjWI88J1wsbepeHL4RhGc8u)
+[![asciicast](https://asciinema.org/a/omLjWI88J1wsbepeHL4RhGc8u.png)](https://asciinema.org/a/omLjWI88J1wsbepeHL4RhGc8u)
 
 ## Installation
 
