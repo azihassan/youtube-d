@@ -197,9 +197,12 @@ struct ThrottlingAlgorithm
         this.logger = logger;
     }
 
-    string findChallengeName()
+    Captures!string findChallengeName()
     {
         auto regexes = [
+            ctRegex!(`\w+\.\w+\[\d+\]\]\)var \w+=(\w+)\((\d+),(\d+),\w+\);`),
+            ctRegex!(`\)var \w+=(\w+)\((\d+),(\d+),\w+\);return \w+\}`),
+
             //base.min.js
             //ima=function(a){var b=a.split(""),
             //var Rta=[ima]
@@ -215,10 +218,10 @@ struct ThrottlingAlgorithm
         ];
         foreach(regex; regexes)
         {
-            auto match = javascript.matchFirst(regex);
+            Captures!string match = javascript.matchFirst(regex);
             if(!match.empty)
             {
-               return match[1];
+               return match;
             }
         }
         throw new Exception("Failed to find N param challenge name");
@@ -230,6 +233,12 @@ struct ThrottlingAlgorithm
         return javascript.replace("})(_yt_player);", "descramble=" ~ challengeName ~ "})(_yt_player);") ~ "var descrambled = descramble('" ~ argument ~ "');";
     }
 
+    string injectDescrambleFunction(string javascript, string challengeName, string n, int a, int b)
+    {
+        string fakeObject = i`{"A":"https://local","C":true,"scheme":"https","path":"/videoplayback","B":"","j":{"n":"$(n)"},"url":"", set: function(key, val) { this[key] = val; }}`.text;
+        return javascript.replace("})(_yt_player);", i`descramble=$(challengeName)})(_yt_player); var fakeObject = $(fakeObject); descramble($(a), $(b), fakeObject); var descrambled = fakeObject.n;`.text);
+    }
+
     string solve(string n, bool shouldFakeUrl = false)
     {
         //99f55c01 expects N param to be passed as /n/XXXX, so we fabricate a minimal fake URL that satisfies the descrambling function's required format
@@ -237,9 +246,17 @@ struct ThrottlingAlgorithm
         string modifiedJavascript;
         try
         {
-            string challengeName = findChallengeName();
+            Captures!string challengeMatch = findChallengeName();
+            string challengeName = challengeMatch[1];
             modifiedJavascript = injectFakes(javascript);
-            modifiedJavascript = injectDescrambleFunction(modifiedJavascript, challengeName, n, shouldFakeUrl ? fakeUrlParts.join("") : "");
+            if(challengeMatch.length > 2)
+            {
+                modifiedJavascript = injectDescrambleFunction(modifiedJavascript, challengeName, n, challengeMatch[2].to!int, challengeMatch[3].to!int);
+            }
+            else
+            {
+                modifiedJavascript = injectDescrambleFunction(modifiedJavascript, challengeName, n, shouldFakeUrl ? fakeUrlParts.join("") : "");
+            }
             writeText("tmp.js", modifiedJavascript);
 
             string result = evalJS(modifiedJavascript, "descrambled");
@@ -273,7 +290,7 @@ unittest
     writeln("Should parse challenge".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/base.min.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "ima", algorithm.findChallengeName() ~ " != ima");
+    assert(algorithm.findChallengeName()[1] == "ima", algorithm.findChallengeName()[1] ~ " != ima");
 
     string expected = "BXfVEoYTXMkKsg";
     string actual = algorithm.solve("TVXfDeJvgqqwQZo");
@@ -286,7 +303,7 @@ unittest
     writeln("Should parse new challenge".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/717a6f94.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "bma", algorithm.findChallengeName() ~ " != bma");
+    assert(algorithm.findChallengeName()[1] == "bma", algorithm.findChallengeName()[1] ~ " != bma");
 
     string expected = "vDwB7sNN_ZK_8w";
     string actual = algorithm.solve("kVFjC9ssz1cOv88r");
@@ -299,7 +316,7 @@ unittest
     writeln("Should solve challenge with unusual characters in it".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/a960a0cb.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "$la", algorithm.findChallengeName() ~ " != $la");
+    assert(algorithm.findChallengeName()[1] == "$la", algorithm.findChallengeName()[1] ~ " != $la");
 
     string expected = "CJ6mFweU_U3YMQ";
     string actual = algorithm.solve("lTCmja7irJFW2HwaD");
@@ -312,7 +329,7 @@ unittest
     writeln("Should parse challenge in base.js 3bb1f723".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/3bb1f723.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "bE7", algorithm.findChallengeName() ~ " != bE7");
+    assert(algorithm.findChallengeName()[1] == "bE7", algorithm.findChallengeName()[1] ~ " != bE7");
 
     string expected = "AV62lAMNaE7dFw";
     string actual = algorithm.solve("dQHBl4-fgbfRe1kiGG");
@@ -326,7 +343,7 @@ unittest
     writeln("Should parse challenge in base.js 643afba4".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/643afba4.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "qce", algorithm.findChallengeName() ~ " != qce");
+    assert(algorithm.findChallengeName()[1] == "qce", algorithm.findChallengeName()[1] ~ " != qce");
 
     string expected = "og_-7K1fQ-5hMQ";
     string actual = algorithm.solve("So7m-jC7RrxI3eRZ");
@@ -340,7 +357,7 @@ unittest
     writeln("Should parse challenge in base.js 4fcd6e4a".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/4fcd6e4a.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "Frb", algorithm.findChallengeName() ~ " != Frb");
+    assert(algorithm.findChallengeName()[1] == "Frb", algorithm.findChallengeName()[1] ~ " != Frb");
 
     string expected = "lG-0exgkM6bN-g";
     string actual = algorithm.solve("uj-MEVJQ7YTWzttOd");
@@ -353,7 +370,7 @@ unittest
     writeln("Should parse challenge in base.js 6450230e".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/6450230e.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "efh", algorithm.findChallengeName() ~ " != efh");
+    assert(algorithm.findChallengeName()[1] == "efh", algorithm.findChallengeName()[1] ~ " != efh");
 
     string expected = "Cn3MWNPkjgFyRg";
     string actual = algorithm.solve("G_lCLKGEWvaMaqex");
@@ -366,7 +383,7 @@ unittest
     writeln("Should parse challenge in base.js 612f74a3.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/612f74a3.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "$EK", algorithm.findChallengeName() ~ " != $EK");
+    assert(algorithm.findChallengeName()[1] == "$EK", algorithm.findChallengeName()[1] ~ " != $EK");
 
     string expected = "EQwmx-JXjcErOg";
     string actual = algorithm.solve("omEUhojTKoiJFceUf");
@@ -379,7 +396,7 @@ unittest
     writeln("Should parse challenge in base.js a61444a1.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/a61444a1.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "wBF", algorithm.findChallengeName() ~ " != wBF");
+    assert(algorithm.findChallengeName()[1] == "wBF", algorithm.findChallengeName()[1] ~ " != wBF");
 
     string expected = "COPjko6B96qp8w";
     string actual = algorithm.solve("f_sfmyVVVeUZxuvx");
@@ -416,7 +433,7 @@ unittest
     writeln("Should parse challenge in base.js 3062cec8.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/3062cec8.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "EuO", algorithm.findChallengeName() ~ " != EuO");
+    assert(algorithm.findChallengeName()[1] == "EuO", algorithm.findChallengeName()[1] ~ " != EuO");
 
     string expected = "aXtqvScqyMQNhg";
     string actual = algorithm.solve("POgLT81CGkQw4dNl");
@@ -429,7 +446,7 @@ unittest
     writeln("Should parse challenge in base.js 4e51e895.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/4e51e895.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "k90", algorithm.findChallengeName() ~ " != k90");
+    assert(algorithm.findChallengeName()[1] == "k90", algorithm.findChallengeName()[1] ~ " != k90");
 
     string expected = "WOzMLbCkAi2gbQ";
     string actual = algorithm.solve("Bh4J-oo8NnHxOIsvX");
@@ -442,7 +459,7 @@ unittest
     writeln("Should parse challenge in base.js 6c5cb4f4.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/6c5cb4f4.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "iaU", algorithm.findChallengeName() ~ " != iaU");
+    assert(algorithm.findChallengeName()[1] == "iaU", algorithm.findChallengeName()[1] ~ " != iaU");
 
     string expected = "7QBqIDVmMRQMDQ";
     string actual = algorithm.solve("fuYjRvOmC35Q8SEA", true);
@@ -455,7 +472,7 @@ unittest
     writeln("Should parse challenge in base.js 99f55c01.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/99f55c01.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "xFY", algorithm.findChallengeName() ~ " != xFY");
+    assert(algorithm.findChallengeName()[1] == "xFY", algorithm.findChallengeName()[1] ~ " != xFY");
 
     string expected = "KenauEuQwP";
     string actual = algorithm.solve("VWfyv4PsZTsBGpID", true);
@@ -480,7 +497,7 @@ unittest
     writeln("Should parse challenge in base.js 4b0d80ee.js".formatTitle());
     scope(success) writeln("OK\n".formatSuccess());
     auto algorithm = ThrottlingAlgorithm("tests/4b0d80ee.js".readText(), new StdoutLogger());
-    assert(algorithm.findChallengeName() == "S_u", algorithm.findChallengeName() ~ " != S_u");
+    assert(algorithm.findChallengeName()[1] == "S_u", algorithm.findChallengeName()[1] ~ " != S_u");
 
     string expected = "gyTyecR6ZYLWbw";
     string actual = algorithm.solve("UShBl_A9tB4eQGS", true);
@@ -508,6 +525,32 @@ unittest
 
     string actual = algorithm.decrypt("cAEVAE0s2JYwRAIgIV7GMnVRenPPAkFRJ1khA9wK3ANLrS06GV6bDhGdV48CIC1i8xmOe6U4uTW7NVNclFGM5huuVe4jvEQOSdvTNlSG");
     string expected = "AE0s2JYwRAIgIV7GMnVRenPPAkFRJ1mhh9wK3ANLrS06GV6bDcGdk48CIC1i8xVOe6U4uTW7NVNclFGM5huuVe4jvEQOSdvTNlSG";
+
+    assert(expected == actual, expected ~ " != " ~ actual);
+}
+
+unittest
+{
+    writeln("Should parse challenge in base.js e03ac44d.js".formatTitle());
+    scope(success) writeln("OK\n".formatSuccess());
+    auto algorithm = ThrottlingAlgorithm("tests/e03ac44d.js".readText(), new StdoutLogger());
+    assert(algorithm.findChallengeName()[1] == "jsa", algorithm.findChallengeName()[1] ~ " != jsa");
+
+    string expected = "_PjlFgD9I7bfDQ";
+    string actual = algorithm.solve("WZev_WikQ2t3NDIH", true);
+
+    assert(expected == actual, expected ~ " != " ~ actual);
+}
+
+unittest
+{
+    writeln("Should parse challenge in base.js e03ac44d-mweb.js".formatTitle());
+    scope(success) writeln("OK\n".formatSuccess());
+    auto algorithm = ThrottlingAlgorithm("tests/e03ac44d-mweb.js".readText(), new StdoutLogger());
+    assert(algorithm.findChallengeName()[1] == "Xb", algorithm.findChallengeName()[1] ~ " != Xb");
+
+    string expected = "xTsHcS5wqcXfhQ";
+    string actual = algorithm.solve("Ihde97hKvdroJEzQ", true);
 
     assert(expected == actual, expected ~ " != " ~ actual);
 }
